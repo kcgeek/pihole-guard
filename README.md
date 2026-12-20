@@ -297,3 +297,8 @@ against real zones and the URLhaus download couldn't be exercised there.
 [Perflyst PiHoleBlocklist](https://github.com/Perflyst/PiHoleBlocklist) ·
 [URLhaus by abuse.ch](https://urlhaus.abuse.ch/).
 Each list has its own license; see its repository.
+
+## License
+
+pihole-guard's own scripts and files are released under the [MIT License](LICENSE).
+Pi-hole, Unbound and the downloaded blocklists keep their own licenses.
