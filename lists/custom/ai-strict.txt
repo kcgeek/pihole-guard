@@ -1,0 +1,36 @@
+# Your own strict-tier AI domains, applied to: strict group only.
+# One domain per line. Each entry also blocks all its subdomains.
+# Add from the command line:  sudo ./scripts/blocklist.sh add ai-strict example.com
+# Or edit this file, then run:  sudo ./configure.sh
+
+# AI built into other products, and the APIs third-party apps call for
+# their AI features. Expect side effects: some apps' AI buttons will fail,
+# and Edge's sidebar or Microsoft 365 Copilot panes will stop loading.
+
+# --- Microsoft 365 Copilot and Edge's Copilot sidebar
+copilot.cloud.microsoft
+edgeservices.bing.com
+
+# --- AI model APIs and hosts used by other apps
+huggingface.co
+hf.co
+replicate.com
+openrouter.ai
+together.ai
+together.xyz
+groq.com
+fireworks.ai
+cohere.com
+perplexity.com
+
+# --- AI writing assistants
+grammarly.com
+grammarly.io
+quillbot.com
+jasper.ai
+copy.ai
+writesonic.com
+
+# --- AI companions
+replika.com
+chai-research.com

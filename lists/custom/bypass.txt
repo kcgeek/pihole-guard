@@ -1,0 +1,4 @@
+# Your own DNS-bypass (DoH servers, proxies) domains, applied to: every group.
+# One domain per line. Each entry also blocks all its subdomains.
+# Add from the command line:  sudo ./scripts/blocklist.sh add bypass example.com
+# Or edit this file, then run:  sudo ./configure.sh

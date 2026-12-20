@@ -1,0 +1,9 @@
+# Domains that must never be blocked, one per line (exact match).
+# Applies to every group. Run sudo ./configure.sh after editing.
+#
+# When something breaks (a TV app won't load, a store won't update):
+#   1. Web UI > Query Log, filter by that device's IP
+#   2. Look for blocked queries at the moment it failed
+#   3. Add the domain here and re-run configure.sh
+#
+# Or ask the reporting script:  sudo ./scripts/report.sh device <ip>

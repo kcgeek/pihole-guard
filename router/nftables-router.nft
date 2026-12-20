@@ -1,0 +1,35 @@
+#!/usr/sbin/nft -f
+# pihole-guard rules for a Linux router running nftables.
+# Forces LAN DNS through Pi-hole and blocks DNS-over-TLS.
+# Edit the four definitions, then: sudo nft -c -f nftables-router.nft && sudo nft -f nftables-router.nft
+
+define LAN_IF   = "eth1"            # interface facing your LAN
+define WAN_IF   = "eth0"            # interface facing the internet
+define PIHOLE   = 192.168.1.2       # Pi-hole's address
+define LAN_NET  = 192.168.1.0/24    # your LAN
+
+# Re-running this file replaces the table instead of duplicating rules.
+table ip pihole_guard
+delete table ip pihole_guard
+
+table ip pihole_guard {
+    chain prerouting {
+        type nat hook prerouting priority dstnat; policy accept;
+        # Any DNS from the LAN not already headed to Pi-hole (and not from Pi-hole,
+        # whose Unbound must reach the internet) is sent to Pi-hole.
+        iifname $LAN_IF ip saddr != $PIHOLE ip daddr != $PIHOLE udp dport 53 dnat to $PIHOLE:53 comment "force DNS to Pi-hole"
+        iifname $LAN_IF ip saddr != $PIHOLE ip daddr != $PIHOLE tcp dport 53 dnat to $PIHOLE:53 comment "force DNS to Pi-hole"
+    }
+
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        # Redirected queries are masqueraded so Pi-hole's replies return via the router.
+        oifname $LAN_IF ip saddr $LAN_NET ip daddr $PIHOLE meta l4proto { tcp, udp } th dport 53 ct status dnat masquerade comment "redirected DNS"
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy accept;
+        # DNS-over-TLS from LAN devices to the internet.
+        iifname $LAN_IF oifname $WAN_IF meta l4proto { tcp, udp } th dport 853 reject comment "deny DoT"
+    }
+}

@@ -1,0 +1,4 @@
+# Local overrides you don't want to publish
+config.local.env
+*.bak
+*.tmp

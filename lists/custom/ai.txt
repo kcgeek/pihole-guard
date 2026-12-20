@@ -1,0 +1,79 @@
+# Your own AI service domains, applied to: Default and strict groups.
+# One domain per line. Each entry also blocks all its subdomains.
+# Add from the command line:  sudo ./scripts/blocklist.sh add ai example.com
+# Or edit this file, then run:  sudo ./configure.sh
+
+# Standalone AI chat, AI search, coding assistants and generative media.
+#
+# DNS cannot block AI that shares a hostname with normal services:
+# Google AI Overviews (www.google.com), Bing Copilot answers (www.bing.com),
+# Grok inside x.com, Meta AI inside WhatsApp/Instagram. See README.
+
+# --- OpenAI
+openai.com
+chatgpt.com
+chat.com
+oaistatic.com
+oaiusercontent.com
+sora.com
+
+# --- Anthropic
+claude.ai
+claude.com
+anthropic.com
+
+# --- Google (only the AI hosts; google.com itself is untouched)
+gemini.google.com
+gemini.google
+bard.google.com
+aistudio.google.com
+notebooklm.google.com
+notebooklm.google
+labs.google
+generativelanguage.googleapis.com
+
+# --- Microsoft (consumer Copilot; Bing search itself still works)
+copilot.microsoft.com
+sydney.bing.com
+
+# --- Meta, xAI
+meta.ai
+grok.com
+x.ai
+
+# --- Other chat assistants
+perplexity.ai
+pplx.ai
+deepseek.com
+mistral.ai
+qwen.ai
+kimi.com
+moonshot.cn
+pi.ai
+poe.com
+character.ai
+duck.ai
+
+# --- AI search engines
+you.com
+phind.com
+andisearch.com
+iask.ai
+consensus.app
+exa.ai
+
+# --- AI coding assistants
+githubcopilot.com
+cursor.com
+cursor.sh
+codeium.com
+windsurf.com
+
+# --- Generative image, video, music and voice
+midjourney.com
+ideogram.ai
+leonardo.ai
+runwayml.com
+suno.com
+udio.com
+elevenlabs.io

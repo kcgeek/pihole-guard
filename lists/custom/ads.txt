@@ -1,0 +1,4 @@
+# Your own ad and tracker domains, applied to: every group.
+# One domain per line. Each entry also blocks all its subdomains.
+# Add from the command line:  sudo ./scripts/blocklist.sh add ads example.com
+# Or edit this file, then run:  sudo ./configure.sh
