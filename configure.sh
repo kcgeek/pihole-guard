@@ -235,7 +235,7 @@ if [[ $DASHBOARD == yes ]]; then
         warn "Dashboard build failed; see the message above"
     fi
 else
-    rm -f /var/www/html/admin/guard.lp /var/www/html/admin/scripts/js/pihole-guard.js
+    "$PG_ROOT/scripts/dashboard.py" remove 2>/dev/null || true
 fi
 
 info "Blocklist status"

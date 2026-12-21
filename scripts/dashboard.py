@@ -8,6 +8,7 @@ own query retention.
 
     sudo ./scripts/dashboard.py            build data (run every 5 min by cron)
     sudo ./scripts/dashboard.py history    roll completed days into history only
+    sudo ./scripts/dashboard.py remove     take the page and its menu link out
     sudo ./scripts/dashboard.py --help
 
 Standard library only. Safe to run while Pi-hole is running: Pi-hole's
@@ -407,6 +408,86 @@ def pack_totals(totals, devices):
     }
 
 
+MENU_START = "<!-- pihole-guard -->"
+MENU_END = "<!-- /pihole-guard -->"
+MENU_ITEM = (
+    "                " + MENU_START + "\n"
+    "                <li class=\"menu-analysis<? if scriptname == 'guard' then ?> active<? end ?>\">\n"
+    "                    <a href=\"<?=webhome?>guard\">\n"
+    "                        <i class=\"fa fa-fw menu-icon fa-shield-alt\"></i> <span>Guard Dashboard</span>\n"
+    "                    </a>\n"
+    "                </li>\n"
+    "                " + MENU_END + "\n")
+MENU_ANCHOR = 'href="<?=webhome?>queries"'
+
+
+def _write_like(path, text):
+    """Replace a file atomically, keeping its owner and mode."""
+    st = os.stat(path)
+    tmp = path + ".pihole-guard.tmp"
+    with open(tmp, "w") as fh:
+        fh.write(text)
+    os.chmod(tmp, st.st_mode & 0o7777)
+    try:
+        os.chown(tmp, st.st_uid, st.st_gid)
+    except OSError:
+        pass
+    os.replace(tmp, path)
+
+
+def _strip_menu(text):
+    s, e = text.find(MENU_START), text.find(MENU_END)
+    if s < 0 or e < 0:
+        return text
+    line_start = text.rfind("\n", 0, s) + 1
+    line_end = text.find("\n", e)
+    return text[:line_start] + text[line_end + 1 if line_end >= 0 else len(text):]
+
+
+def ensure_menu(admin_dir, verbose):
+    """Add a 'Guard Dashboard' entry under 'Query Log' in Pi-hole's menu.
+    Pi-hole updates reset this file; the 5-minute job puts the entry back.
+    Inserted only after an exact match on Pi-hole's Query Log entry; if Pi-hole
+    changes its menu layout, nothing is touched (the page still works by URL)."""
+    path = os.path.join(admin_dir, "scripts", "lua", "sidebar.lp")
+    try:
+        with open(path) as fh:
+            text = fh.read()
+    except OSError:
+        return
+    if MENU_ITEM in text:
+        return
+    base = _strip_menu(text)  # an older version of our entry, if any
+    a = base.find(MENU_ANCHOR)
+    li_end = base.find("</li>", a) if a >= 0 else -1
+    nl = base.find("\n", li_end) if li_end >= 0 else -1
+    if nl < 0:
+        log("warning: Pi-hole's menu layout changed; skipping the menu link "
+            "(the dashboard still works at /admin/guard)")
+        return
+    _write_like(path, base[:nl + 1] + MENU_ITEM + base[nl + 1:])
+    if verbose:
+        log(f"added menu link to {path}")
+
+
+def remove_page(admin_dir):
+    for p in (os.path.join(admin_dir, "guard.lp"),
+              os.path.join(admin_dir, "scripts", "js", "pihole-guard.js")):
+        try:
+            os.remove(p)
+        except FileNotFoundError:
+            pass
+    path = os.path.join(admin_dir, "scripts", "lua", "sidebar.lp")
+    try:
+        with open(path) as fh:
+            text = fh.read()
+    except OSError:
+        return
+    stripped = _strip_menu(text)
+    if stripped != text:
+        _write_like(path, stripped)
+
+
 def ensure_page(admin_dir, verbose):
     """Pi-hole updates wipe extra files from its web folder; put ours back."""
     pairs = [(os.path.join(ROOT, "dashboard", "guard.lp"), os.path.join(admin_dir, "guard.lp")),
@@ -496,6 +577,7 @@ def build(args, cfg):
     ftl.close()
     if not args.no_page:
         ensure_page(args.admin_dir, args.verbose)
+        ensure_menu(args.admin_dir, args.verbose)
     if args.verbose:
         log(f"dashboard data: {size // 1024} KB, {len(details)} devices, "
             f"{added} day(s) added to history, {time.time() - t0:.1f}s")
@@ -503,7 +585,8 @@ def build(args, cfg):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", nargs="?", default="build", choices=["build", "history"])
+    p.add_argument("command", nargs="?", default="build", choices=["build", "history", "remove"],
+                   help="build (default), history (roll up days only), remove (take the page and menu link out)")
     p.add_argument("--ftl-db", default="/etc/pihole/pihole-FTL.db")
     p.add_argument("--gravity-db", default="/etc/pihole/gravity.db")
     p.add_argument("--history-db", default="/var/lib/pihole-guard/history.db")
@@ -515,7 +598,10 @@ def main():
     args = p.parse_args()
     cfg = read_config(args.config)
     try:
-        if args.command == "history":
+        if args.command == "remove":
+            remove_page(args.admin_dir)
+            log("removed the dashboard page and menu link")
+        elif args.command == "history":
             cat = Categorizer(args.gravity_db)
             ftl = ro_connect(args.ftl_db)
             h, added = roll_history(ftl, cat, args.history_db, int(cfg.get("HISTORY_DAYS", "730") or 730))

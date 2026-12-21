@@ -210,8 +210,17 @@ the people in your home know.
 ## Dashboard
 
 `https://<pihole-ip>/admin/guard`, behind Pi-hole's own admin login, inside
-its usual layout. Bookmark it: Pi-hole's menu has no link to it, because
-Pi-hole updates would undo any edit to its menu.
+its usual layout. It's linked as **Guard Dashboard** in Pi-hole's left-hand
+menu, under Query Log.
+
+The menu link is an edit to one of Pi-hole's own files
+(`/var/www/html/admin/scripts/lua/sidebar.lp`), marked with
+`<!-- pihole-guard -->` comments. A Pi-hole update (`pihole -up`) resets that
+file; the 5-minute job adds the link back. If a future Pi-hole version
+changes its menu layout, the link is skipped (a warning goes to
+`/var/log/pihole/pihole-guard-dashboard.log`) and the page still works at its
+address. Because of this edit, `pihole -d` debug reports may list a local
+change in the web interface.
 
 - **Time ranges:** 24 hours, 7 days, 30 days and 1 year.
 - **Summary:** queries, % blocked, devices, ads, TV telemetry, AI, threats
@@ -250,11 +259,11 @@ How it works:
   (default 730). The 30-day and 1-year views come from it, so they outlast
   Pi-hole's `RETENTION_DAYS`. On first run it fills in every day Pi-hole
   still has.
-- **After Pi-hole updates:** a Pi-hole update removes the page; the same
-  5-minute job puts it back.
+- **After Pi-hole updates:** a Pi-hole update removes the page and the menu
+  link; the same 5-minute job puts both back.
 
 Set `DASHBOARD="no"` in `config.env` and run `sudo ./configure.sh` to remove
-it. To rebuild it right away: `sudo ./scripts/dashboard.py -v`.
+the page and its menu link, leaving Pi-hole's files as they were. To rebuild it right away: `sudo ./scripts/dashboard.py -v`.
 
 ## Seeing each device instead of the router (Netgear Orbi and similar)
 
@@ -343,6 +352,7 @@ fixed. Every device depends on this machine for DNS.
 ## Uninstall
 
 ```sh
+sudo /opt/pihole-guard/scripts/dashboard.py remove   # page and menu link
 sudo pihole uninstall
 sudo rm -f /etc/cron.d/pihole-guard /etc/sysctl.d/99-unbound.conf
 sudo rm -rf /var/lib/pihole-guard /var/log/pihole-guard
