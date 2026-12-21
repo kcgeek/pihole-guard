@@ -183,7 +183,8 @@ Lists refresh daily at `GRAVITY_HOUR` (default 04:23).
 | Live raw log | `/var/log/pihole/pihole.log` (`pihole tail` to follow) | rotated daily by Pi-hole |
 
 Device names in logs come from your router (`ROUTER_IP`), via Pi-hole's reverse
-lookups.
+lookups, or from Pi-hole's own DHCP if it hands out addresses. For charts and
+a per-device view, see the [Dashboard](#dashboard).
 
 ```sh
 sudo ./scripts/report.sh                  # last 24h: totals and blocks by category
@@ -205,6 +206,94 @@ not appear in reports yet; the web Query Log is live.
 
 **Privacy:** this records every lookup from every device on your network. Let
 the people in your home know.
+
+## Dashboard
+
+`https://<pihole-ip>/admin/guard`, behind Pi-hole's own admin login, inside
+its usual layout. Bookmark it: Pi-hole's menu has no link to it, because
+Pi-hole updates would undo any edit to its menu.
+
+- **Time ranges:** 24 hours, 7 days, 30 days and 1 year.
+- **Summary:** queries, % blocked, devices, ads, TV telemetry, AI, threats
+  and bypass attempts.
+- **Chart:** blocked queries over time by category, optionally with
+  allowed queries.
+- **Needs attention (last 24 hours):** new devices, malicious-domain hits,
+  bypass attempts, and TVs calling tracking domains they hadn't called
+  in the previous week.
+- **Devices:** a sortable table. Click a device for its top blocked and allowed
+  domains and its activity by hour of day.
+- **Top blocked domains:** filterable by category.
+
+How it works:
+
+- **Data:** every 5 minutes, `scripts/dashboard.py` reads Pi-hole's query
+  database (read-only, without blocking DNS) and writes the page's data to
+  `/var/lib/pihole-guard/`. That folder is outside the web folder, so the
+  data can only be seen through the logged-in page.
+- **Long-term history:** each completed day is added to a small history
+  database of per-device, per-category totals, kept for `HISTORY_DAYS`
+  (default 730). The 30-day and 1-year views come from it, so they outlast
+  Pi-hole's `RETENTION_DAYS`. On first run it fills in every day Pi-hole
+  still has.
+- **After Pi-hole updates:** a Pi-hole update removes the page; the same
+  5-minute job puts it back.
+
+Set `DASHBOARD="no"` in `config.env` and run `sudo ./configure.sh` to remove
+it. To rebuild it right away: `sudo ./scripts/dashboard.py -v`.
+
+## Seeing each device instead of the router (Netgear Orbi and similar)
+
+If the Query Log or dashboard shows nearly every query coming from your
+router, the router is handing itself out as the DNS server and relaying
+every lookup to Pi-hole. Pi-hole then can't tell devices apart. Netgear Orbi
+works this way and has no setting to change it. The dashboard shows a warning
+when this happens.
+
+The fix is to let Pi-hole hand out addresses (DHCP) instead of the router.
+Pi-hole then gives devices its own address for DNS:
+
+1. **Give the Pi-hole machine a fixed address on the machine itself**, so
+   it doesn't depend on the router's DHCP. Example
+   `/etc/netplan/99-pihole-static.yaml`, with your interface (`ip -br a`),
+   address and gateway:
+
+   ```yaml
+   network:
+     version: 2
+     ethernets:
+       eth0:
+         dhcp4: false
+         addresses: [192.168.0.206/24]
+         routes:
+           - to: default
+             via: 192.168.0.1
+         nameservers:
+           addresses: [127.0.0.1]
+   ```
+
+   Then: `sudo chmod 600 /etc/netplan/99-pihole-static.yaml && sudo netplan try`.
+   It rolls back by itself unless you confirm.
+2. **Turn on Pi-hole's DHCP** (or use the web admin, Settings > DHCP):
+
+   ```sh
+   sudo pihole-FTL --config dhcp.start 192.168.0.100
+   sudo pihole-FTL --config dhcp.end 192.168.0.250
+   sudo pihole-FTL --config dhcp.router 192.168.0.1
+   sudo pihole-FTL --config dhcp.leaseTime 24h
+   sudo pihole-FTL --config dhcp.active true
+   ```
+3. **Straight away, turn off the router's DHCP.** On an Orbi: Advanced >
+   Setup > LAN Setup, untick "Use Router as DHCP Server". Re-create any
+   address reservations in Pi-hole's DHCP settings.
+4. **Reconnect devices.** Reboot them or toggle Wi-Fi so they pick up new
+   leases. TVs often need a power cycle.
+5. **Set `ROUTER_IP=""` in `config.env`** and run `sudo ./configure.sh`.
+   Pi-hole now learns device names from its own DHCP, and asking the router
+   for names would loop back to Pi-hole.
+
+If the Pi-hole machine is down, devices can't get addresses or DNS. To recover,
+turn the router's DHCP back on.
 
 ## Router setup
 
@@ -242,6 +331,7 @@ fixed. Every device depends on this machine for DNS.
 ```sh
 sudo pihole uninstall
 sudo rm -f /etc/cron.d/pihole-guard /etc/sysctl.d/99-unbound.conf
+sudo rm -rf /var/lib/pihole-guard /var/log/pihole-guard
 sudo apt remove --purge unbound
 ```
 
@@ -260,6 +350,8 @@ lists/custom/*.txt       your own domains, one file per category
 lists/allow.txt          never-block list
 scripts/blocklist.sh     add/remove/check your own domains
 scripts/report.sh        reports and CSV export
+scripts/dashboard.py     dashboard data and long-term history (every 5 min)
+dashboard/               the dashboard page (installed into Pi-hole's admin)
 scripts/test.sh          check filtering from any device on the LAN
 router/                  router rules (OpenWrt, nftables, OPNsense/pfSense)
 ```
@@ -284,6 +376,12 @@ and Unbound 1.19.2:
 - Re-running `configure.sh` changes nothing.
 - Removing lists cleans up properly.
 - The nftables file passes `nft -c` and replaces itself on re-run.
+- The dashboard was built from 35 days of simulated traffic from seven
+  devices (360,000 queries) in under a second. Its totals, charts and device
+  rows match an independent count of the database. It was rendered in
+  Chrome while logged in, in Pi-hole's light and dark themes, with no
+  errors. Without a login, the page redirects to Pi-hole's login, and its
+  data can't be fetched directly.
 
 The test environment had no outbound DNS, so internet name resolution, DNSSEC
 against real zones and the URLhaus download couldn't be exercised there.

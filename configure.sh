@@ -23,6 +23,9 @@ done
 [[ $REORDER == yes ]] && RUN_GRAVITY=yes
 
 GROUPS_ALL=(Default ai-allowed strict)
+DASHBOARD=${DASHBOARD:-yes}
+[[ $DASHBOARD == yes || $DASHBOARD == no ]] || die "DASHBOARD must be yes or no"
+[[ ${HISTORY_DAYS:-730} =~ ^[0-9]+$ ]] || die "HISTORY_DAYS must be a number"
 
 # ---------------------------------------------------------------- settings
 info "Applying Pi-hole settings"
@@ -205,6 +208,10 @@ info "Installing schedules (/etc/cron.d/pihole-guard)"
         echo "15 0 * * * root $PG_ROOT/scripts/report.sh export \"\$(date -d yesterday +\\%F)\" >/dev/null 2>&1"
         echo "30 0 * * * root find '$CSV_EXPORT_DIR' -name 'queries-*.csv.gz' -mtime +$CSV_EXPORT_KEEP_DAYS -delete"
     fi
+    if [[ $DASHBOARD == yes ]]; then
+        echo "# Rebuild the dashboard data every 5 minutes (also restores the page after Pi-hole updates)."
+        echo "*/5 * * * * root $PG_ROOT/scripts/dashboard.py >/dev/null 2>>/var/log/pihole/pihole-guard-dashboard.log"
+    fi
 } > /etc/cron.d/pihole-guard
 chmod 0644 /etc/cron.d/pihole-guard
 [[ -n ${CSV_EXPORT_DIR:-} ]] && install -d -m 0750 "$CSV_EXPORT_DIR"
@@ -216,6 +223,19 @@ if [[ $RUN_GRAVITY == yes ]]; then
     pihole -g
 else
     pihole reloadlists >/dev/null 2>&1 || true
+fi
+
+# ---------------------------------------------------------------- dashboard
+if [[ $DASHBOARD == yes ]]; then
+    info "Building the dashboard (https://<this-machine>/admin/guard)"
+    install -d -m 0750 -o root -g pihole /var/lib/pihole-guard
+    if "$PG_ROOT/scripts/dashboard.py" -v; then
+        ok "Dashboard ready; data refreshes every 5 minutes"
+    else
+        warn "Dashboard build failed; see the message above"
+    fi
+else
+    rm -f /var/www/html/admin/guard.lp /var/www/html/admin/scripts/js/pihole-guard.js
 fi
 
 info "Blocklist status"

@@ -37,7 +37,7 @@ fi
 info "Installing packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-pkgs=(unbound dns-root-data dnsutils sqlite3 curl ca-certificates cron gzip)
+pkgs=(unbound dns-root-data dnsutils sqlite3 curl ca-certificates cron gzip python3)
 [[ ${CONFIGURE_UFW:-no} == yes ]] && pkgs+=(ufw)
 apt-get install -y -q "${pkgs[@]}"
 
@@ -151,6 +151,7 @@ cat <<EOF
 ${C_OK}pihole-guard is running.${C_OFF}
 
   Web admin:   https://$HOST_IP/admin   (self-signed certificate; accept the warning)
+  Dashboard:   https://$HOST_IP/admin/guard   (same login)
   Query log:   web admin > Query Log, or  sudo $PG_ROOT/scripts/report.sh
 
 Next steps:
