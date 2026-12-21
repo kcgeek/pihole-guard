@@ -2,3 +2,5 @@
 config.local.env
 *.bak
 *.tmp
+__pycache__/
+*.pyc
