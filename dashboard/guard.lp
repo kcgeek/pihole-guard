@@ -36,9 +36,21 @@ mg.include('scripts/lua/header_authenticated.lp','r')
 #pg-root .pg-cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; }
 #pg-root .pg-cols ol { padding-left:18px; margin:4px 0 0; }
 #pg-root .pg-cols li { word-break:break-all; }
+#pg-search .pg-sform { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+#pg-search .pg-sform input[type=search] { flex:1 1 260px; min-width:200px; }
+#pg-search .pg-err { color:#E24B4A; font-size:12px; margin-top:6px; }
+#pg-search .pg-muted, #pg-root .pg-muted { opacity:.7; font-size:12px; }
+#pg-search table { width:100%; }
+#pg-search th.num, #pg-search td.num { text-align:right; }
+#pg-search tr.pg-hit { cursor:pointer; }
+#pg-search tr.pg-hit:hover td { background:rgba(127,127,127,.08); }
+#pg-search .pg-detail td { background:rgba(127,127,127,.06); }
+#pg-search .pg-badge { display:inline-block; font-size:11px; padding:1px 7px; border-radius:4px; color:#fff; white-space:nowrap; }
+#pg-search td.dom { word-break:break-all; }
 #pg-root .pg-warn { border-left:4px solid var(--pg-bypass); padding:8px 12px; margin-bottom:12px; background:rgba(239,159,39,.12); }
 </style>
 
+<div id="pg-search"></div>
 <div id="pg-root">
   <div class="box"><div class="box-body">Loading dashboard&hellip;</div></div>
 </div>

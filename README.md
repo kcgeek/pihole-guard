@@ -224,6 +224,20 @@ Pi-hole updates would undo any edit to its menu.
 - **Devices:** a sortable table. Click a device for its top blocked and allowed
   domains and its activity by hour of day.
 - **Top blocked domains:** filterable by category.
+- **Search domains** (top of the page): type a domain or part of one, such as
+  `samsung`, `lgtvsdp` or `*.amazon.com`. Tick "exact domain" for one domain
+  only. The search runs live against Pi-hole's whole query history, or the
+  last 24 hours, 7 days or 30 days, and shows two lists:
+  - **Seen on your network:** each matching domain with hits, % blocked, the
+    category that blocked it, which devices looked it up, and first and last
+    seen. Click a domain for its devices and most recent queries, a link into
+    Pi-hole's Query Log, and the command to allow or block it.
+  - **On your blocklists:** every list entry that matches, with its category
+    and source, even if no device has looked it up yet.
+
+  Search uses Pi-hole's own API with your logged-in session; it only reads.
+  For very broad searches (more than 5,000 matching queries), per-domain hits
+  and first-seen dates cover the 5,000 most recent, and the page says so.
 
 How it works:
 
@@ -380,7 +394,9 @@ and Unbound 1.19.2:
   devices (360,000 queries) in under a second. Its totals, charts and device
   rows match an independent count of the database. It was rendered in
   Chrome while logged in, in Pi-hole's light and dark themes, with no
-  errors. Without a login, the page redirects to Pi-hole's login, and its
+  errors. The search was tested in the browser against the same 360,000
+  queries (about 0.15 s per search), including exact, wildcard, no-match
+  and invalid input. Without a login, the page redirects to Pi-hole's login, and its
   data can't be fetched directly.
 
 The test environment had no outbound DNS, so internet name resolution, DNSSEC

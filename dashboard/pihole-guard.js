@@ -62,7 +62,11 @@
   }
   function when(ts) {
     var d = new Date(ts * 1000);
-    return d.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    // Weekday is enough within the past 6 days; older entries need a date.
+    if (Date.now() - d.getTime() < 6 * 86400000) {
+      return d.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    }
+    return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   }
   function devName(client) {
     var n = data.names && data.names[client];
@@ -361,5 +365,217 @@
     root.appendChild(topBox(r));
   }
 
+  // ------------------------------------------------------------------ search
+  // Live search through Pi-hole's own API, using the logged-in session and the
+  // CSRF token Pi-hole puts in every admin page. Read-only.
+  var BLOCKED_STATUS = ["GRAVITY", "REGEX", "DENYLIST", "EXTERNAL_BLOCKED_IP", "EXTERNAL_BLOCKED_NULL",
+    "EXTERNAL_BLOCKED_NXRA", "GRAVITY_CNAME", "REGEX_CNAME", "DENYLIST_CNAME", "DBBUSY", "SPECIAL_DOMAIN",
+    "EXTERNAL_BLOCKED_EDE15"];
+  var MAX_ROWS = 5000;
+
+  function csrf() {
+    var m = document.querySelector('meta[name="csrf-token"]');
+    return m ? m.getAttribute("content") : "";
+  }
+  function api(path) {
+    return fetch(path, { credentials: "same-origin", headers: { "X-CSRF-TOKEN": csrf(), Accept: "application/json" } })
+      .then(function (r) {
+        if (r.status === 401) throw new Error("Your Pi-hole session has expired. Reload the page and log in again.");
+        if (!r.ok) throw new Error("Pi-hole returned HTTP " + r.status + " for " + path.split("?")[0]);
+        return r.json();
+      });
+  }
+  function queryCategory(q) {
+    if (BLOCKED_STATUS.indexOf(q.status) < 0) return null;
+    if (q.status === "GRAVITY" || q.status === "GRAVITY_CNAME") {
+      var c = data && data.lists ? data.lists[String(q.list_id)] : null;
+      return c || "blocklist";
+    }
+    if (q.status.indexOf("REGEX") === 0) return "regex";
+    if (q.status.indexOf("DENYLIST") === 0) return "denylist";
+    if (q.status === "SPECIAL_DOMAIN") return "bypass";
+    return "upstream";
+  }
+  function deviceLabel(client) {
+    var ip = client && client.ip ? client.ip : "";
+    var name = (data && data.names && data.names[ip]) || (client && client.name) || "";
+    return name && name !== ip ? name + " (" + ip + ")" : ip;
+  }
+
+  function setupSearch() {
+    var host = document.getElementById("pg-search");
+    if (!host) return;
+    var retention = (data && data.retention_days) || 90;
+    var input = el("input", { type: "search", class: "form-control", id: "pg-q", placeholder: "Domain or part of one, e.g. samsung, lgtvsdp, *.amazon.com",
+      "aria-label": "Search domains", autocomplete: "off", spellcheck: "false" });
+    var period = el("select", { class: "form-control", style: "width:auto", "aria-label": "Search period" }, [
+      el("option", { value: "86400", text: "Last 24 hours" }),
+      el("option", { value: String(7 * 86400), text: "Last 7 days" }),
+      el("option", { value: String(30 * 86400), text: "Last 30 days" }),
+      el("option", { value: "all", text: "Everything Pi-hole has (" + retention + " days)" })
+    ]);
+    period.value = "all";
+    var exact = el("input", { type: "checkbox", id: "pg-exact" });
+    var go = el("button", { type: "submit", class: "btn btn-primary", text: "Search" });
+    var err = el("div", { class: "pg-err", role: "alert", "aria-live": "polite" });
+    var out = el("div", { "aria-live": "polite" });
+    var form = el("form", { class: "pg-sform", role: "search" }, [input, period,
+      el("label", { for: "pg-exact", style: "font-weight:normal;margin:0" }, [exact, " exact domain"]), go]);
+    input.addEventListener("input", function () { err.textContent = ""; });
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var term = input.value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+      if (term.length < 2) { err.textContent = "Enter at least 2 characters."; input.focus(); return; }
+      if (!/^[a-z0-9.*_-]+$/.test(term)) { err.textContent = "Use only letters, digits, dots, dashes and * as a wildcard."; input.focus(); return; }
+      err.textContent = "";
+      runSearch(term, exact.checked, period.value, out, go);
+    });
+    host.appendChild(box("Search domains", [form, err, out]));
+  }
+
+  function runSearch(term, exact, period, out, btn) {
+    var pattern = exact || term.indexOf("*") >= 0 ? term : "*" + term + "*";
+    var now = Math.floor(Date.now() / 1000);
+    var params = "domain=" + encodeURIComponent(pattern) + "&disk=true&length=" + MAX_ROWS;
+    if (period !== "all") params += "&from=" + (now - Number(period)) + "&until=" + (now + 60);
+    var listTerm = term.replace(/\*/g, "");
+    out.textContent = "";
+    out.appendChild(el("p", { class: "pg-muted", text: "Searching\u2026" }));
+    btn.disabled = true;
+    Promise.all([
+      api("/api/queries?" + params),
+      listTerm.length >= 2 ? api("/api/search/" + encodeURIComponent(listTerm) + "?partial=" + (exact ? "false" : "true") + "&N=200")
+        : Promise.resolve(null)
+    ]).then(function (res) {
+      out.textContent = "";
+      out.appendChild(seenSection(res[0], pattern));
+      if (res[1]) out.appendChild(listsSection(res[1].search, listTerm, exact));
+    }).catch(function (e) {
+      out.textContent = "";
+      out.appendChild(el("p", { class: "pg-err", text: e.message }));
+    }).then(function () { btn.disabled = false; });
+  }
+
+  function seenSection(res, pattern) {
+    var qs = res.queries || [];
+    var by = {};
+    qs.forEach(function (q) {
+      var d = by[q.domain] || (by[q.domain] = { domain: q.domain, hits: 0, blocked: 0, cats: {}, devices: {}, first: q.time, last: q.time, recent: [] });
+      d.hits++;
+      var c = queryCategory(q);
+      if (c) { d.blocked++; d.cats[c] = (d.cats[c] || 0) + 1; }
+      if (q.client && q.client.ip) d.devices[q.client.ip] = (d.devices[q.client.ip] || 0) + 1;
+      d.first = Math.min(d.first, q.time); d.last = Math.max(d.last, q.time);
+      d.recent.push(q);
+    });
+    Object.keys(by).forEach(function (k) {
+      by[k].recent.sort(function (a, b) { return b.time - a.time; });
+      by[k].recent = by[k].recent.slice(0, 10);
+    });
+    var rows = Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.hits - a.hits; });
+    var wrap = el("div", { style: "margin-top:12px" });
+    var total = res.recordsFiltered || qs.length;
+    var head = num(total) + " matching quer" + (total === 1 ? "y" : "ies") + " for " + pattern + " across " + rows.length + " domain" + (rows.length === 1 ? "" : "s");
+    wrap.appendChild(el("h4", { text: "Seen on your network" }));
+    wrap.appendChild(el("p", { class: "pg-muted", text: head + (total > qs.length
+      ? ". Hits and first-seen dates below cover only the " + num(qs.length) + " most recent; narrow the search or the period for exact figures." : ".") }));
+    if (!rows.length) {
+      wrap.appendChild(el("p", { text: "No device has looked up a matching domain in this period." }));
+      return wrap;
+    }
+    var open = {};
+    var tbody = el("tbody");
+    function draw() {
+      tbody.textContent = "";
+      rows.slice(0, 200).forEach(function (d) {
+        var catKeys = Object.keys(d.cats).sort(function (a, b) { return d.cats[b] - d.cats[a]; });
+        var status = d.blocked === d.hits ? catKeys.map(badge) : d.blocked
+          ? [el("span", { text: "partly " })].concat(catKeys.map(badge))
+          : [el("span", { class: "pg-badge", text: "allowed", style: "background:#3B6D11" })];
+        var devs = Object.keys(d.devices);
+        var tr = el("tr", { class: "pg-hit", tabindex: "0", "aria-expanded": String(!!open[d.domain]),
+          onclick: function () { open[d.domain] = !open[d.domain]; draw(); },
+          onkeydown: function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open[d.domain] = !open[d.domain]; draw(); } } }, [
+          el("td", { class: "dom", text: d.domain }),
+          el("td", null, status),
+          el("td", { class: "num", text: num(d.hits) }),
+          el("td", { class: "num", text: pct(d.blocked, d.hits) }),
+          el("td", { text: devs.length === 1 ? deviceLabel({ ip: devs[0] }) : devs.length + " devices" }),
+          el("td", { text: when(d.first) }),
+          el("td", { text: when(d.last) })
+        ]);
+        tbody.appendChild(tr);
+        if (open[d.domain]) tbody.appendChild(hitDetail(d));
+      });
+    }
+    draw();
+    wrap.appendChild(el("div", { class: "table-responsive" }, [el("table", { class: "table table-condensed" }, [
+      el("thead", null, [el("tr", null, [el("th", { text: "Domain" }), el("th", { text: "Result" }), el("th", { class: "num", text: "Hits" }),
+        el("th", { class: "num", text: "Blocked" }), el("th", { text: "Devices" }), el("th", { text: "First seen" }), el("th", { text: "Last seen" })])]),
+      tbody])]));
+    if (rows.length > 200) wrap.appendChild(el("p", { class: "pg-muted", text: "Showing the 200 busiest of " + rows.length + " domains." }));
+    return wrap;
+  }
+
+  function hitDetail(d) {
+    var devs = Object.keys(d.devices).sort(function (a, b) { return d.devices[b] - d.devices[a]; });
+    var cell = el("td", { colspan: "7" }, [
+      el("div", { class: "pg-cols" }, [
+        el("div", null, [el("strong", { text: "Devices" }), el("ol", null, devs.map(function (ip) {
+          return el("li", null, [deviceLabel({ ip: ip }) + " ", el("span", { class: "pg-muted", text: "(" + num(d.devices[ip]) + ")" })]);
+        }))]),
+        el("div", null, [el("strong", { text: "Most recent queries" }), el("ol", null, d.recent.slice(0, 10).map(function (q) {
+          var c = queryCategory(q);
+          return el("li", null, [when(q.time) + " \u00b7 " + deviceLabel(q.client) + " \u00b7 " + q.type + " ", c ? badge(c) : el("span", { class: "pg-muted", text: q.status.toLowerCase() })]);
+        }))])
+      ]),
+      el("p", { style: "margin:8px 0 0" }, [
+        el("a", { href: "queries?domain=" + encodeURIComponent(d.domain), text: "Open in Pi-hole's Query Log" }),
+        el("span", { class: "pg-muted", text: d.blocked
+          ? "   To unblock: sudo ./scripts/blocklist.sh add allow " + d.domain
+          : "   To block: sudo ./scripts/blocklist.sh add <category> " + d.domain })
+      ])
+    ]);
+    return el("tr", { class: "pg-detail" }, [cell]);
+  }
+
+  function listsSection(s, term, exact) {
+    var wrap = el("div", { style: "margin-top:16px" });
+    wrap.appendChild(el("h4", { text: "On your blocklists" }));
+    var g = (s && s.gravity) || [], doms = (s && s.domains) || [];
+    var r = (s && s.results) || {};
+    var blockTotal = r.gravity ? r.gravity.block : g.length;
+    wrap.appendChild(el("p", { class: "pg-muted", text: (exact ? "Exact matches for " : "Entries containing ") + term + ": " +
+      num(blockTotal) + " on blocklists, " + num(doms.length) + " in your allow/deny domains" +
+      (g.length < blockTotal ? " (showing " + num(g.length) + ")" : "") + "." }));
+    var rows = [];
+    doms.forEach(function (d) {
+      var kind = d.kind === "regex" ? "regex " + d.type : d.type;
+      rows.push([d.domain, el("span", { class: "pg-badge", text: kind, style: "background:" + (d.type === "allow" ? "#3B6D11" : "#E24B4A") }),
+        d.comment ? d.comment.replace("pihole-guard:", "your list: ") : "added in Pi-hole"]);
+    });
+    var seen = {};
+    g.forEach(function (e) {
+      var dom = e.domain.replace(/^\|\|/, "").replace(/\^$/, "");
+      var c = e.comment && e.comment.indexOf("pihole-guard:") === 0 ? e.comment.slice(13) : "other";
+      var key = dom + "|" + e.address;
+      if (seen[key]) return; seen[key] = 1;
+      var src = e.address.indexOf("file://") === 0 ? "your " + c + " list (lists/custom/" + c + ".txt)"
+        : e.address.replace(/^https:\/\/raw\.githubusercontent\.com\//, "").replace(/^https?:\/\//, "");
+      rows.push([dom, badge(c), src]);
+    });
+    if (!rows.length) {
+      wrap.appendChild(el("p", { text: "Not on any blocklist or allow/deny list." }));
+      return wrap;
+    }
+    wrap.appendChild(el("div", { class: "table-responsive" }, [el("table", { class: "table table-condensed" }, [
+      el("thead", null, [el("tr", null, [el("th", { text: "Entry" }), el("th", { text: "List" }), el("th", { text: "Source" })])]),
+      el("tbody", null, rows.slice(0, 200).map(function (x) {
+        return el("tr", null, [el("td", { class: "dom", text: x[0] }), el("td", null, [x[1]]), el("td", { class: "dom", text: x[2] })]);
+      }))])]));
+    return wrap;
+  }
+
+  setupSearch();
   render();
 })();

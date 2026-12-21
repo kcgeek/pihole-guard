@@ -487,6 +487,9 @@ def build(args, cfg):
     names = {ip: d["name"] for ip, d in info.items() if d["name"]}
     data = {"generated": now, "version": 1, "ranges": ranges, "attention": items,
             "warnings": warnings, "details": details, "names": names,
+            # list_id (as stored by FTL) -> category, for labelling live search results
+            "lists": {str(k): v for k, v in cat.by_list.items()},
+            "retention_days": int(cfg.get("RETENTION_DAYS", "90") or 90),
             "build_seconds": round(time.time() - t0, 2)}
     size = write_json(data, args.out)
     h.close()
